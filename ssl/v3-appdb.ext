@@ -1,0 +1,10 @@
+authorityKeyIdentifier=keyid,issuer
+basicConstraints=CA:FALSE
+keyUsage = digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth, clientAuth
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = SRVPMONGOO01.matmut.fr
+DNS.2 = SRVPMONGOO02.matmut.fr
+DNS.3 = SRVPMONGOO03.matmut.fr

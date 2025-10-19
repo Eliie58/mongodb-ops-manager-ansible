@@ -1,0 +1,189 @@
+- name: Configure prod environment
+  hosts: localhost
+  vars_files:
+    - vars/global.yaml
+    - resources/ops_manager_private_key.vault
+    - resources/ops_manager_public_key.vault
+  tasks:
+    - name: Check if Organization Exists
+      ansible.builtin.uri:
+        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/orgs"
+        method: GET
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+        validate_certs: no
+        return_content: yes
+      register: existing_organizations
+    - name: Create Organization
+      ansible.builtin.uri:
+        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/orgs"
+        method: POST
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body:
+          name: "{{ organization_name }}"
+        validate_certs: no
+        return_content: yes
+        status_code: [201, 401]
+      register: new_organization
+      when: organization_name not in ( existing_organizations.content | from_json).results | map(attribute='name') | list
+    - name: Parse API response JSON
+      set_fact:
+        organization_id: "{{ (new_organization.content | from_json).id }}"
+      when: organization_name not in ( existing_organizations.content | from_json).results | map(attribute='name') | list
+    - name: Save Org Id to var file
+      lineinfile:
+        path: vars/global.yaml
+        search_string: "organization_id:"
+        line: "organization_id: {{ organization_id }}"
+      when: organization_name not in ( existing_organizations.content | from_json).results | map(attribute='name') | list
+
+    - name: Check if prod Project Exists
+      ansible.builtin.uri:
+        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/byName/{{ prod_project_name }}"
+        method: GET
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+        validate_certs: no
+        return_content: yes
+        status_code: [200, 404]
+      register: project_exists
+    - name: Create Project
+      ansible.builtin.uri:
+        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups"
+        method: POST
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body:
+          name: "{{ prod_project_name }}"
+          orgId: "{{ organization_id }}"
+        validate_certs: no
+        return_content: yes
+        status_code: [201, 401]
+      register: new_project
+      when: project_exists.status==404
+    - name: Parse API response JSON
+      set_fact:
+        prod_project_id: "{{ (new_project.content | from_json).id }}"
+      when: project_exists.status==404
+    - name: Save Project Id to var file
+      lineinfile:
+        path: vars/global.yaml
+        search_string: "prod_project_id:"
+        line: "prod_project_id: {{ prod_project_id }}"
+      when: project_exists.status==404
+
+    - name: Get IP address of host
+      shell: hostname -I
+      register: host_ip_address
+    - name: Add IP Address to whitelist
+      ansible.builtin.uri:
+        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/accessList"
+        method: POST
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body:
+          cidrBlock: "{{ host_ip_address.stdout.strip() }}"
+          description: "Ansible IP Address"
+        validate_certs: no
+        status_code: [200, 400]
+    - name: Create Agent API Key
+      ansible.builtin.uri:
+        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ prod_project_id }}/agentapikeys?pretty=true"
+        method: POST
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body:
+          desc: Agent API Key - Created with Ansible
+        validate_certs: no
+        return_content: yes
+        status_code: [201, 401]
+      register: agent_api_key_response
+    - name: Parse API response JSON
+      set_fact:
+        prod_agent_api_key: "{{ (agent_api_key_response.content | from_json).key }}"
+    - name: Encrypt Agent API Key
+      ansible.builtin.set_fact:
+        prod_agent_api_key_encrypted: "{{ lookup('ansible.builtin.pipe', 'ansible-vault encrypt_string --name ''prod_agent_api_key'' --ask-vault-pass ' ~ ( prod_agent_api_key | quote)) }}"
+    - name: Save Agent API Key file
+      ansible.builtin.copy:
+        content: "{{ prod_agent_api_key_encrypted }}"
+        dest: "{{ credentials_path }}/prod_agent_api_key.vault"
+        mode: "0600"
+
+- name: Configure prod environment
+  hosts: prod
+  vars_files:
+    - vars/global.yaml
+    - resources/prod_agent_api_key.vault
+  tasks:
+    - name: Download agents
+      become: true
+      yum:
+        name: "{{ agent_downlaod_url }}"
+        state: present
+        disable_gpg_check: true
+    - name: add om keys group
+      become: true
+      replace:
+        path: "/etc/mongodb-mms/automation-agent.config"
+        regexp: "mmsGroupId=.*$"
+        replace: "mmsGroupId={{ prod_project_id }}"
+    - name: add om keys group
+      become: true
+      replace:
+        path: "/etc/mongodb-mms/automation-agent.config"
+        regexp: "mmsApiKey=.*$"
+        replace: "mmsApiKey={{ prod_agent_api_key }}"
+    - name: baseURL
+      become: true
+      replace:
+        path: "/etc/mongodb-mms/automation-agent.config"
+        regexp: "mmsBaseUrl=.*$"
+        replace: "mmsBaseUrl=http://{{ hostvars['opsmanager1'].fqdn }}:{{ web_port }}"
+    - name: Start mongodb-mms-automation-agent
+      become: true
+      systemd:
+        name: mongodb-mms-automation-agent
+        state: restarted
+        enabled: yes
+    - name: Create data path
+      become: true
+      file:
+        path: /application/data
+        state: directory
+        owner: mongod
+        group: mongod
+    - name: configure firewall
+      become: true
+      shell: "firewall-cmd --permanent --add-port={{item}}/tcp && firewall-cmd --reload"
+      loop: "{{ports}}"
+      when: configure_firewall==true

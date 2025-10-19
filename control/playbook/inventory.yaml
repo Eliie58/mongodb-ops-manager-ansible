@@ -1,0 +1,42 @@
+appdb:
+  hosts:
+    appdb1:
+      ansible_host: SRVPMONGOO01
+      fqdn: SRVPMONGOO01.matmut.fr
+      ansible_user: administrator
+    appdb2:
+      ansible_host: SRVPMONGOO02
+      fqdn: SRVPMONGOO02.matmut.fr
+      ansible_user: administrator
+    appdb3:
+      ansible_host: SRVPMONGOO03
+      fqdn: SRVPMONGOO03.matmut.fr
+      ansible_user: administrator
+opsmanager:
+  hosts:
+    opsmanager1:
+      ansible_host: SRVPMONGOW01
+      fqdn: SRVPMONGOW01.matmut.fr
+      anisble_user: administrator
+recette:
+  hosts:
+    recette1:
+      ansible_host: SRVRMONGOD01
+      anisble_user: administrator
+    recette2:
+      ansible_host: SRVRMONGOD02
+      ansible_user: administrator
+    recette3:
+      ansible_host: SRVRMONGOD03
+      ansible_user: administrator
+prod:
+  hosts:
+    prod1:
+      ansible_host:
+      anisble_user:
+    prod2:
+      ansible_host:
+      ansible_user:
+    prod3:
+      ansible_host:
+      ansible_user:

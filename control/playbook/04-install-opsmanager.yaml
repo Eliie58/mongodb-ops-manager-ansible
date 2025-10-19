@@ -1,0 +1,138 @@
+- name: Install ops manager
+  hosts: opsmanager
+  vars_files: vars/global.yaml
+  tasks:
+    - name: Enable mongo repo
+      become: true
+      community.general.rhsm_repository:
+        name: MATMUT_MongoDB_MongoDB_Ops_Manager_UI
+      when: enable_repo==true
+    - name: Install om server
+      become: true
+      yum:
+        name: "{{ ops_manager_package_name }}"
+        state: present
+        disable_gpg_check: true
+    - name: Create genkey
+      become: true
+      shell: openssl rand 24 > /etc/mongodb-mms/gen.key && chown mongodb-mms:mongodb-mms /etc/mongodb-mms/gen.key && chmod 400 /etc/mongodb-mms/gen.key
+    - name: Encrypt Credentials
+      become: true
+      shell: /opt/mongodb/mms/bin/credentialstool --username mongodb-mms --password
+      register: credentials
+      args:
+        stdin: "{{ backing_dbs[0].password }}"
+    - name: Concatanate hostnames
+      set_fact:
+        host_list: "{{groups.appdb | map('extract', hostvars, 'fqdn') | map('regex_replace','$',':27017') | join(',') }}"
+    - name: update connection string
+      lineinfile:
+        path: "/opt/mongodb/mms/conf/conf-mms.properties"
+        search_string: "mongo.mongoUri"
+        line: |
+          {{ credentials.stdout_lines[-2] | replace('127.0.0.1:27017', host_list) }}
+          {{ credentials.stdout_lines[-1] }}
+        state: present
+      become: true
+
+    - name: Copy PFX to servers
+      become: true
+      copy:
+        src: resources/appdb.pfx
+        dest: /application/appdb.pfx
+    - name: Convert PFX to unencrypted PEM
+      become: true
+      shell: "openssl pkcs12  -in /application/appdb.pfx  -out /application/appdb-total.pem -nodes -password pass:{{ pfx_password }}"
+    - name: Create Key
+      become: true
+      shell: "cat /application/appdb-total.pem | sed -ne '/-BEGIN PRIVATE KEY-/,/-END PRIVATE KEY-/p' > /application/appdb.key"
+    - name: Create Certificate Chain
+      become: true
+      shell: cat /application/appdb-total.pem | sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p' > /application/appdb.crt
+    - name: Create PEM
+      become: true
+      shell: cat /application/appdb.crt /application/appdb.key > /application/appdb.pem
+    - name: Copy certs to /etc/ssl
+      become: true
+      copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "400"
+        owner: mongodb-mms
+        group: mongodb-mms
+        remote_src: true
+      loop:
+        - src: /application/appdb.crt
+          dest: /etc/ssl/mongod.crt
+        - src: /application/appdb.pem
+          dest: /etc/ssl/mongod.pem
+    - name: Cleanup certs
+      become: true
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /application/appdb.pfx
+        - /application/appdb-total.pem
+        - /application/appdb.key
+        - /application/appdb.crt
+        - /application/appdb.pem
+
+    - name: Comment old conf
+      become: true
+      lineinfile:
+        path: /opt/mongodb/mms/conf/conf-mms.properties
+        search_string: "{{item}}"
+        state: absent
+      loop:
+        - mms.ignoreInitialUiSetup
+        - mms.centralUrl
+        - automation.versions.source
+        - mms.adminEmailAddr
+        - mms.fromEmailAddr
+        - mms.mail.hostname
+        - mms.mail.port
+        - mms.mail.ssl
+        - mms.mail.transport
+        - mms.minimumTLSVersion
+        - mms.replyToEmailAddr
+        - mongo.ssl
+        - mongodb.ssl.CAFile
+        - mongodb.ssl.PEMKeyFile
+    - name: Edit conf
+      become: true
+      lineinfile:
+        path: /opt/mongodb/mms/conf/conf-mms.properties
+        line: |
+          mms.ignoreInitialUiSetup=true
+          mms.centralUrl=http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}
+          automation.versions.source=local
+          mms.adminEmailAddr=cloud-manager-support@mongodb.com
+          mms.fromEmailAddr=cloud-manager-support@mongodb.com
+          mms.mail.hostname=email-smtp.us-east-1.amazonaws.com
+          mms.mail.port=465
+          mms.mail.ssl=true
+          mms.mail.transport=smtp
+          mms.minimumTLSVersion=TLSv1.2
+          mms.replyToEmailAddr=cloud-manager-support@mongodb.com          
+          mongo.ssl=true
+          mongodb.ssl.CAFile=/etc/ssl/mongod.crt
+          mongodb.ssl.PEMKeyFile=/etc/ssl/mongod.pem
+    - name: configure firewall
+      become: true
+      shell: "firewall-cmd --permanent --add-port={{ web_port }}/tcp && firewall-cmd --reload"
+      when: configure_firewall==true
+    - name: Start mongodb-mms
+      become: true
+      systemd:
+        name: mongodb-mms
+        state: restarted
+        enabled: yes
+    - name: Create headdb folder
+      become: true
+      ansible.builtin.file:
+        path: "{{ headdb_path }}"
+        state: directory
+        owner: mongodb-mms
+        group: mongodb-mms
+        mode: "0750"

@@ -1,0 +1,17 @@
+- name: create conf file
+  become: true
+  shell: "cp /etc/mongod.conf /etc/mongodb.{{ database }}.conf && chown mongod:mongod /etc/mongodb.{{ database }}.conf"
+- name: create data folder
+  become: true
+  ansible.builtin.file:
+    path: "/application/{{ database }}"
+    state: directory
+    owner: mongod
+    group: mongod
+- name: Configure database
+  become: true
+  ansible.builtin.lineinfile:
+    path: "{{ configPath }}"
+    search_string: "{{ item.old }}"
+    line: "{{ item.new}}"
+  loop: "{{ conf }}"

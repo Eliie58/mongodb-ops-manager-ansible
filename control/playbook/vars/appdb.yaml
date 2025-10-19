@@ -1,0 +1,22 @@
+configPath: /etc/mongodb.appdb.conf
+conf:
+- old: 'path: /var/log/mongodb/mongod.log'
+  new: '  path: /application/appdb/mongod.log'
+- old: 'dbPath: /var/lib/mongo'
+  new: "  dbPath: /application/appdb
+
+    \  wiredTiger:
+
+    \    engineConfig:
+
+    \      cacheSizeGB: 2"
+- old: '#security'
+  new: |
+    security:
+      keyFile: /etc/keyfile-appdb
+      authorization: enabled
+    replication:
+      replSetName: appdb
+- old: 'bindIp'
+  new: '  bindIp: 0.0.0.0'
+database: appdb

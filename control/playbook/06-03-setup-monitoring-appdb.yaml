@@ -1,0 +1,91 @@
+- name: Prepare Monitoring AppDB
+  hosts: localhost
+  vars_files:
+    - vars/global.yaml
+    - resources/ops_manager_private_key.vault
+    - resources/ops_manager_public_key.vault
+  tasks:
+    - name: Get IP address of host
+      shell: hostname -I
+      register: host_ip_address
+    - name: Add IP Address to whitelist
+      ansible.builtin.uri:
+        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/accessList"
+        method: POST
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body:
+          cidrBlock: "{{ host_ip_address.stdout.strip() }}"
+          description: "Ansible IP Address"
+        validate_certs: no
+        status_code: [200, 400]
+    - name: Create Agent API Key
+      ansible.builtin.uri:
+        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ appdb_project_id }}/agentapikeys?pretty=true"
+        method: POST
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body:
+          desc: Agent API Key - Created with Ansible
+        validate_certs: no
+        return_content: yes
+        status_code: [201, 401]
+      register: agent_api_key_response
+    - name: Parse API response JSON
+      set_fact:
+        appdb_agent_api_key: "{{ (agent_api_key_response.content | from_json).key }}"
+    - name: Encrypt Agent API Key
+      ansible.builtin.set_fact:
+        appdb_agent_api_key_encrypted: "{{ lookup('ansible.builtin.pipe', 'ansible-vault encrypt_string --name ''appdb_agent_api_key'' --ask-vault-pass ' ~ ( appdb_agent_api_key | quote)) }}"
+    - name: Save Agent API Key file
+      ansible.builtin.copy:
+        content: "{{ appdb_agent_api_key_encrypted }}"
+        dest: "{{ credentials_path }}/appdb_agent_api_key.vault"
+        mode: "0600"
+
+- name: Deploy Monitoring AppDB
+  hosts: appdb
+  vars_files:
+    - vars/global.yaml
+    - resources/appdb_agent_api_key.vault
+  tasks:
+    - name: Download agents
+      become: true
+      yum:
+        name: "{{ agent_downlaod_url }}"
+        state: present
+        disable_gpg_check: true
+    - name: add om keys group
+      become: true
+      replace:
+        path: "/etc/mongodb-mms/automation-agent.config"
+        regexp: "mmsGroupId=.*$"
+        replace: "mmsGroupId={{ appdb_project_id }}"
+    - name: add om keys group
+      become: true
+      replace:
+        path: "/etc/mongodb-mms/automation-agent.config"
+        regexp: "mmsApiKey=.*$"
+        replace: "mmsApiKey={{ appdb_agent_api_key }}"
+    - name: baseURL
+      become: true
+      replace:
+        path: "/etc/mongodb-mms/automation-agent.config"
+        regexp: "mmsBaseUrl=.*$"
+        replace: "mmsBaseUrl=http://{{ hostvars['opsmanager1'].fqdn }}:{{ web_port }}"
+    - name: Start mongodb-mms-automation-agent
+      become: true
+      systemd:
+        name: mongodb-mms-automation-agent
+        state: restarted
+        enabled: yes

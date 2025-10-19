@@ -1,0 +1,132 @@
+services:
+  control:
+    build:
+      context: ./control
+    hostname: control.matmut.fr
+    networks:
+      - ops-manager
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ./control/playbook:/application/playbook
+    tty: true
+    stdin_open: true
+
+  srvpmongoo01:
+    build:
+      dockerfile: Dockerfile
+    hostname: SRVPMONGOO01.matmut.fr
+    networks:
+      - ops-manager
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ./data/SRVPMONGOO01:/application
+    ports:
+      - 30001:22
+    tty: true
+    stdin_open: true
+
+  srvpmongoo02:
+    build:
+      dockerfile: Dockerfile
+    hostname: SRVPMONGOO02.matmut.fr
+    networks:
+      - ops-manager
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ./data/SRVPMONGOO02:/application
+    ports:
+      - 30002:22
+    tty: true
+    stdin_open: true
+
+  srvpmongoo03:
+    build:
+      dockerfile: Dockerfile
+    hostname: SRVPMONGOO03.matmut.fr
+    networks:
+      - ops-manager
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ./data/SRVPMONGOO03:/application
+    ports:
+      - 30003:22
+    tty: true
+    stdin_open: true
+
+  srvrmongod01:
+    build:
+      dockerfile: Dockerfile
+    hostname: srvrmongod01.matmut.fr
+    networks:
+      - ops-manager
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ./data/SRVRMONGOD01:/application
+    ports:
+      - 30004:22
+    tty: true
+    stdin_open: true
+
+  srvrmongod02:
+    build:
+      dockerfile: Dockerfile
+    hostname: srvrmongod02.matmut.fr
+    networks:
+      - ops-manager
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ./data/SRVRMONGOD02:/application
+    ports:
+      - 30005:22
+    tty: true
+    stdin_open: true
+
+  srvrmongod03:
+    build:
+      dockerfile: Dockerfile
+    hostname: srvrmongod03.matmut.fr
+    networks:
+      - ops-manager
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ./data/SRVRMONGOD03:/application
+    ports:
+      - 30006:22
+    tty: true
+    stdin_open: true
+
+  srvpmongow01:
+    build:
+      dockerfile: Dockerfile
+    hostname: SRVPMONGOW01.matmut.fr
+    networks:
+      - ops-manager
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - ./data/SRVPMONGOW01:/application
+    ports:
+      - 8080:8080
+      - 8443:8443
+      - 443:443
+      - 30007:22
+    tty: true
+    stdin_open: true
+
+networks:
+  ops-manager:

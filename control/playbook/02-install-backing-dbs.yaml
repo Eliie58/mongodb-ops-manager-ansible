@@ -1,0 +1,91 @@
+- name: Install appdb-servers
+  hosts: appdb
+  vars_files:
+    - vars/global.yaml
+  tasks:
+    - name: Enable mongo repo
+      become: true
+      community.general.rhsm_repository:
+        name: MATMUT_MongoDB_MongoDB_8_2_Rhel9
+      when: enable_repo==true
+    - name: Download mongodb server
+      become: true
+      yum:
+        name: mongodb-enterprise
+        state: present
+    - name: Positionnement droits /application
+      become: true
+      ansible.builtin.file:
+        path: /application
+        mode: "0755"
+    - name: create conf file
+      become: true
+      shell: "cp /etc/mongod.conf /etc/mongodb.{{ item.name }}.conf && chown mongod:mongod /etc/mongodb.{{ item.name }}.conf"
+      loop: "{{ backing_dbs }}"
+    - name: create data folder
+      become: true
+      ansible.builtin.file:
+        path: "/application/{{ item.name }}"
+        state: directory
+        owner: mongod
+        group: mongod
+      loop: "{{ backing_dbs }}"
+
+- name: Configure appdb
+  hosts: appdb
+  vars_files: vars/appdb.yaml
+  tasks:
+    - include_tasks: tasks/configure_database_config.yaml
+      name: Conigure AppDB
+- name: Configure backup
+  hosts: appdb
+  vars_files: vars/backup.yaml
+  tasks:
+    - include_tasks: tasks/configure_database_config.yaml
+      name: Conigure AppDB
+
+- name: Continue Installation
+  hosts: appdb
+  vars_files:
+    - vars/global.yaml
+  tasks:
+    - name: Copy keyfile
+      become: true
+      copy:
+        src: "resources/keyfile-{{ item.name }}"
+        dest: "/etc/keyfile-{{ item.name }}"
+        mode: "400"
+        owner: mongod
+        group: mongod
+      loop: "{{ backing_dbs }}"
+
+    - name: create service file
+      become: true
+      copy:
+        remote_src: true
+        src: /usr/lib/systemd/system/mongod.service
+        dest: "/usr/lib/systemd/system/mongod.{{ item.name }}.service"
+      loop: "{{ backing_dbs }}"
+
+    - name: configure service file
+      become: true
+      ansible.builtin.lineinfile:
+        path: "/usr/lib/systemd/system/mongod.{{ item.name }}.service"
+        search_string: 'Environment="OPTIONS=-f /etc/mongod.conf"'
+        line: 'Environment="OPTIONS=-f /etc/mongodb.{{ item.name }}.conf"'
+      loop: "{{ backing_dbs }}"
+
+    - name: configure firewall
+      become: true
+      shell: "firewall-cmd --permanent --add-port={{ item.port }}/tcp && firewall-cmd --reload"
+      loop: "{{ backing_dbs }}"
+      when: configure_firewall==true
+
+    - name: Start service
+      become: true
+      ansible.builtin.systemd_service:
+        name: "mongod.{{ item.name }}.service"
+        daemon-reload: true
+        state: restarted
+        enabled: yes
+      loop: "{{ backing_dbs }}"

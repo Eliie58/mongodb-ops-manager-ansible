@@ -1,0 +1,111 @@
+- name: Configure Replica Set and Authentication
+  hosts: appdb[0]
+  vars_files:
+    - vars/global.yaml
+  tasks:
+    - name: Initialise Replica Set
+      become: true
+      shell: |
+        mongosh --port {{ item.port }} --eval 'rs.initiate({ _id:"{{ item.name }}", version:1, members: [ {_id: 0, host: "{{ hostvars['appdb1'].fqdn }}:{{ item.port }}"}, {_id: 1, host: "{{ hostvars['appdb2'].fqdn }}:{{ item.port }}"}, {_id: 2, host: "{{ hostvars['appdb3'].fqdn }}:{{ item.port }}"} ] } )'
+      loop: "{{ backing_dbs }}"
+    - name: Wait for MongoDB primary
+      shell: |
+        mongosh --port {{ item.port }} --quiet --host localhost --eval 'rs.isMaster().ismaster'
+      register: primary_status
+      retries: 30
+      delay: 5
+      until: primary_status.stdout.strip() == "true"
+      loop: "{{ backing_dbs }}"
+    - name: Create Database User
+      become: true
+      shell: |
+        mongosh --port {{ item.port }} --eval 'use admin' --eval 'db.createUser({ user: "mongodb-mms", pwd: "{{ item.password }}", roles: [ "readWriteAnyDatabase", "dbAdminAnyDatabase", "clusterAdmin", "userAdmin"]});'
+      loop: "{{ backing_dbs }}"
+
+- name: Configure TLS
+  hosts: appdb
+  vars_files:
+    - vars/global.yaml
+  tasks:
+    - name: Copy PFX to servers
+      become: true
+      copy:
+        src: resources/appdb.pfx
+        dest: /application/appdb.pfx
+    - name: Convert PFX to unencrypted PEM
+      become: true
+      shell: "openssl pkcs12  -in /application/appdb.pfx  -out /application/appdb-total.pem -nodes -password pass:{{ pfx_password }}"
+    - name: Create Key
+      become: true
+      shell: "cat /application/appdb-total.pem | sed -ne '/-BEGIN PRIVATE KEY-/,/-END PRIVATE KEY-/p' > /application/appdb.key"
+    - name: Create Certificate Chain
+      become: true
+      shell: cat /application/appdb-total.pem | sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p' > /application/appdb.crt
+    - name: Create PEM
+      become: true
+      shell: cat /application/appdb.crt /application/appdb.key > /application/appdb.pem
+    - name: Copy certs to /etc/ssl
+      become: true
+      copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "400"
+        owner: mongod
+        group: mongod
+        remote_src: true
+      loop:
+        - src: /application/appdb.crt
+          dest: /etc/ssl/mongod.crt
+        - src: /application/appdb.pem
+          dest: /etc/ssl/mongod.pem
+    - name: Cleanup certs
+      become: true
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /application/appdb.pfx
+        - /application/appdb-total.pem
+        - /application/appdb.key
+        - /application/appdb.crt
+        - /application/appdb.pem
+    - name: Add tls key under net
+      become: true
+      lineinfile:
+        path: "/etc/mongodb.{{ item.name }}.conf"
+        regexp: '^\s*tls:'
+        line: "  tls:"
+        insertafter: '^\s*net:'
+      loop: "{{ backing_dbs }}"
+    - name: Add TLS mode
+      become: true
+      lineinfile:
+        path: "/etc/mongodb.{{ item.name }}.conf"
+        regexp: '^\s*mode:'
+        line: "    mode: requireTLS"
+        insertafter: '^\s*tls:'
+      loop: "{{ backing_dbs }}"
+    - name: Add CAFile
+      become: true
+      lineinfile:
+        path: "/etc/mongodb.{{ item.name }}.conf"
+        regexp: '^\s*CAFile:'
+        line: "    CAFile: /etc/ssl/mongod.crt"
+        insertafter: '^\s*tls:'
+      loop: "{{ backing_dbs }}"
+    - name: Add certificateKeyFile
+      become: true
+      lineinfile:
+        path: "/etc/mongodb.{{ item.name }}.conf"
+        regexp: '^\s*certificateKeyFile:'
+        line: "    certificateKeyFile: /etc/ssl/mongod.pem"
+        insertafter: '^\s*tls:'
+      loop: "{{ backing_dbs }}"
+    - name: Restart service
+      become: true
+      ansible.builtin.systemd_service:
+        name: "mongod.{{ item.name }}.service"
+        daemon-reload: true
+        state: restarted
+        enabled: yes
+      loop: "{{ backing_dbs }}"

@@ -1,0 +1,32 @@
+has_tuned: false
+enable_repo: false
+configure_firewall: false
+backing_dbs:
+  - name: appdb
+    port: 27017
+    password: password
+  - name: backup
+    port: 27018
+    password: password
+pfx_password: password
+web_port: 8080
+ops_manager_package_name: /application/mongodb-mms-8.0.15.500.20251015T2125Z.x86_64.rpm
+headdb_path: /application/backup
+
+## Configure Ops Manager
+### Create first user request
+ops_manager_user: admin
+ops_manager_password: egJ9>71`£9x~
+
+credentials_path: /application/playbook/resources/
+
+organization_name: o1
+organization_id: 68f507f890a2ff665a6e384d
+recette_project_name: p1
+recette_project_id: 68f507f990a2ff665a6e3852
+prod_project_name: p2
+prod_project_id: 68f4f7a875409363d4b53d60
+
+appdb_project_id: 68f5096390a2ff665a6e3f5b
+
+agent_downlaod_url: "http://{{ hostvars['opsmanager1'].fqdn }}:{{ web_port }}/download/agent/automation/mongodb-mms-automation-agent-manager-108.0.15.8888-1.x86_64.rhel9.rpm"

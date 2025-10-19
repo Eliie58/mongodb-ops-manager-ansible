@@ -1,0 +1,71 @@
+- name: Confgure Server for mongoDB
+  hosts: appdb recette
+  vars_files:
+  - vars/global.yaml
+  tasks:
+  # THP
+  - name: Enable Transparent Huge Pages
+    become: true
+    copy:
+      src: ./resources/enable-transparent-huge-pages.service
+      dest: /etc/systemd/system/enable-transparent-huge-pages.service
+      mode: '755'
+  - name: Start THP service
+    become: true
+    ansible.builtin.systemd_service:
+      name: enable-transparent-huge-pages
+      daemon-reload: true
+      state: started
+      enabled: yes
+  # Read Ahead
+  - name: Adjust Redhat Setting
+    become: true
+    ansible.builtin.shell: blockdev --setra 32 /dev/sdb
+  - name: Create virtual-guest hp directory
+    become: true
+    file:
+      path: /etc/tuned/virtual-guest-thp
+      state: directory
+  # Tuned
+  - name: Create tuned profile
+    become: true
+    copy:
+      src: ./resources/tuned.conf
+      dest: /etc/tuned/virtual-guest-thp/tuned.conf
+      mode: '755'
+  - name: Set tuned profile
+    become: true
+    shell: tuned-adm profile virtual-guest-thp
+    when: has_tuned == true
+  # Disk Scheduler
+  - name: Enable none disk schedulere
+    become: true
+    shell: echo none > /sys/block/sdb/queue/scheduler
+  # Use noatime
+  - name: Use noatime for dbPath
+    become: true
+    mount:
+      path: /application
+      src: /dev/mapper/datavg-application
+      opts: noatime,defaults
+      state: present
+      fstype: xfs
+  # Configure sysctl
+  - name: Configure sysctl
+    become: true
+    ansible.posix.sysctl:
+      name: "{{ item.name }}"
+      value: "{{ item.value }}"
+    loop:
+    - name: fs.file-max
+      value: '98000'
+    - name: kernel.pid_max
+      value: '64000'
+    - name: kernel.threads-max
+      value: '64000'
+    - name: vm.max_map_count
+      value: '131060'
+    - name: vm.swappiness
+      value: '1'
+    - name: net.ipv4.tcp_keepalive_time
+      value: '120'

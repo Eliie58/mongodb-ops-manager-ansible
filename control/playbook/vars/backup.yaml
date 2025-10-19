@@ -1,0 +1,24 @@
+configPath: /etc/mongodb.backup.conf
+conf:
+- old: 'path: /var/log/mongodb/mongod.log'
+  new: '  path: /application/backup/mongod.log'
+- old: 'dbPath: /var/lib/mongo'
+  new: "  dbPath: /application/backup
+
+    \  wiredTiger:
+
+    \    engineConfig:
+
+    \      cacheSizeGB: 2"
+- old: '#security'
+  new: |
+    security:
+      keyFile: /etc/keyfile-backup
+      authorization: enabled
+    replication:
+      replSetName: backup
+- old: 'bindIp'
+  new: '  bindIp: 0.0.0.0'
+- old: 'port: 27017'
+  new: '  port: 27018'
+database: backup

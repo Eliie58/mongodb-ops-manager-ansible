@@ -1,0 +1,12 @@
+- name: Validate access to servers
+  hosts: all
+  tasks:
+  - name: Print hostname
+    become: true
+    ansible.builtin.shell: pwd
+    register: result
+
+  - name: output hostname
+    ansible.builtin.debug:
+      var: result
+      verbosity: 2
