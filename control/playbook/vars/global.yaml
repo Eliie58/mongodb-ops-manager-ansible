@@ -9,7 +9,8 @@ backing_dbs:
     port: 27018
     password: password
 pfx_password: password
-web_port: 8080
+web_port: 8443
+web_scheme: https
 ops_manager_package_name: /application/mongodb-mms-8.0.15.500.20251015T2125Z.x86_64.rpm
 headdb_path: /application/backup
 
@@ -21,12 +22,101 @@ ops_manager_password: egJ9>71`£9x~
 credentials_path: /application/playbook/resources/
 
 organization_name: o1
-organization_id: 68f507f890a2ff665a6e384d
+organization_id: 6901f1d33d62577b10115c6f
 recette_project_name: p1
-recette_project_id: 68f507f990a2ff665a6e3852
+recette_project_id: 6901f1d43d62577b10115c73
 prod_project_name: p2
 prod_project_id: 68f4f7a875409363d4b53d60
 
-appdb_project_id: 68f5096390a2ff665a6e3f5b
+appdb_project_id: 6903a31a52b8023c7ac6044e
 
-agent_downlaod_url: "http://{{ hostvars['opsmanager1'].fqdn }}:{{ web_port }}/download/agent/automation/mongodb-mms-automation-agent-manager-108.0.15.8888-1.x86_64.rhel9.rpm"
+agent_downlaod_url: "https://{{ hostvars['opsmanager1'].fqdn }}:{{ web_port }}/download/agent/automation/mongodb-mms-automation-agent-manager-108.0.15.8888-1.x86_64.rhel9.rpm"
+
+valid_certificate: false
+
+metrics_alerts:
+  - enabled: true
+    eventTypeName: OUTSIDE_METRIC_THRESHOLD
+    metricThreshold:
+      metricName: CONNECTIONS_PERCENT
+      mode: AVERAGE
+      operator: GREATER_THAN
+      threshold: 80
+      units: RAW
+    notifications:
+      - typeName: GROUP
+        intervalMin: 60
+        delayMin: 0
+        smsEnabled: false
+        emailEnabled: true
+  - enabled: true
+    eventTypeName: OUTSIDE_METRIC_THRESHOLD
+    metricThreshold:
+      metricName: DISK_PARTITION_SPACE_USED_DATA
+      mode: AVERAGE
+      operator: GREATER_THAN
+      threshold: 90
+      units: RAW
+    notifications:
+      - delayMin: 0
+        emailEnabled: true
+        intervalMin: 60
+        smsEnabled: false
+        typeName: GROUP
+  - enabled: true
+    eventTypeName: OUTSIDE_METRIC_THRESHOLD
+    metricThreshold:
+      metricName: QUERY_TARGETING_SCANNED_OBJECTS_PER_RETURNED
+      mode: AVERAGE
+      operator: GREATER_THAN
+      threshold: 1000
+      units: RAW
+    notifications:
+      - delayMin: 2
+        emailEnabled: true
+        intervalMin: 60
+        smsEnabled: false
+        typeName: GROUP
+  - enabled: true
+    eventTypeName: OUTSIDE_METRIC_THRESHOLD
+    metricThreshold:
+      metricName: NORMALIZED_SYSTEM_CPU_USER
+      mode: AVERAGE
+      operator: GREATER_THAN
+      threshold: 95
+      units: RAW
+    notifications:
+      - delayMin: 0
+        emailEnabled: true
+        intervalMin: 60
+        smsEnabled: false
+        typeName: GROUP
+rs_alerts:
+  - enabled: true
+    eventTypeName: HOST_HAS_INDEX_SUGGESTIONS
+    notifications:
+      - delayMin: 0
+        emailEnabled: true
+        intervalMin: 60
+        smsEnabled: false
+        typeName: GROUP
+  - enabled: true
+    eventTypeName: REPLICATION_OPLOG_WINDOW_RUNNING_OUT
+    notifications:
+      - delayMin: 0
+        emailEnabled: true
+        intervalMin: 60
+        smsEnabled: false
+        typeName: GROUP
+    threshold:
+      operator: LESS_THAN
+      threshold: 1
+      units: HOURS
+  - enabled: true
+    eventTypeName: NO_PRIMARY
+    notifications:
+      - delayMin: 0
+        emailEnabled: true
+        intervalMin: 60
+        smsEnabled: false
+        typeName: GROUP

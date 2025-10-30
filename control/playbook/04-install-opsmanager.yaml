@@ -105,7 +105,7 @@
         path: /opt/mongodb/mms/conf/conf-mms.properties
         line: |
           mms.ignoreInitialUiSetup=true
-          mms.centralUrl=http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}
+          mms.centralUrl={{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}
           automation.versions.source=local
           mms.adminEmailAddr=cloud-manager-support@mongodb.com
           mms.fromEmailAddr=cloud-manager-support@mongodb.com
@@ -118,6 +118,9 @@
           mongo.ssl=true
           mongodb.ssl.CAFile=/etc/ssl/mongod.crt
           mongodb.ssl.PEMKeyFile=/etc/ssl/mongod.pem
+          mms.https.PEMKeyFile=/etc/ssl/mongod.pem
+          mms.https.ClientCertificateMode=agents_only
+          mms.https.CAFile=/etc/ssl/mongod.crt
     - name: configure firewall
       become: true
       shell: "firewall-cmd --permanent --add-port={{ web_port }}/tcp && firewall-cmd --reload"

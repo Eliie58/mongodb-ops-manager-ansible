@@ -1,57 +1,57 @@
-- name: Configure Ops Manager User
-  hosts: opsmanager
-  vars_files: vars/global.yaml
-  tasks:
-    - name: Wait for Ops Manager
-      wait_for:
-        port: "{{ web_port }}"
-    - name: Get IP address of host
-      shell: hostname -I
-      register: host_ip_address
-    - name: Create Ops Manager user via API
-      ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/unauth/users?pretty=true&accessList={{ host_ip_address.stdout.strip() }}"
-        method: POST
-        body_format: json
-        headers:
-          Accept: "application/json"
-          Content-Type: "application/json"
-        body:
-          username: "{{ ops_manager_user }}"
-          password: "{{ ops_manager_password }}"
-          firstName: "First"
-          lastName: "User"
-        validate_certs: no # Set to yes if you have proper TLS certs
-        status_code: [201, 401]
-        return_content: yes
-      register: user_creation_response
-    - name: Parse API response JSON
-      set_fact:
-        user_data: "{{ user_creation_response.content | from_json }}"
-    - name: Encrypt Public API Key
-      delegate_to: localhost
-      run_once: true
-      ansible.builtin.set_fact:
-        encrypted_user_info: "{{ lookup('ansible.builtin.pipe', 'ansible-vault encrypt_string --name ''public_key'' --ask-vault-pass ' ~ (user_data.programmaticApiKey.publicKey | quote)) }}"
-    - name: Save encrypted Public API Key to vault file
-      delegate_to: localhost
-      run_once: true
-      ansible.builtin.copy:
-        content: "{{ encrypted_user_info }}"
-        dest: "{{ credentials_path }}/ops_manager_public_key.vault"
-        mode: "0600"
-    - name: Encrypt Private API Key
-      delegate_to: localhost
-      run_once: true
-      ansible.builtin.set_fact:
-        encrypted_user_info: "{{ lookup('ansible.builtin.pipe', 'ansible-vault encrypt_string --name ''private_key'' --ask-vault-pass ' ~ (user_data.programmaticApiKey.privateKey | quote)) }}"
-    - name: Save encrypted Private API Key to vault file
-      delegate_to: localhost
-      run_once: true
-      ansible.builtin.copy:
-        content: "{{ encrypted_user_info }}"
-        dest: "{{ credentials_path }}/ops_manager_private_key.vault"
-        mode: "0600"
+# - name: Configure Ops Manager User
+#   hosts: opsmanager
+#   vars_files: vars/global.yaml
+#   tasks:
+#     - name: Wait for Ops Manager
+#       wait_for:
+#         port: "{{ web_port }}"
+#     - name: Get IP address of host
+#       shell: hostname -I
+#       register: host_ip_address
+#     - name: Create Ops Manager user via API
+#       ansible.builtin.uri:
+#         url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/unauth/users?pretty=true&accessList={{ host_ip_address.stdout.strip() }}"
+#         method: POST
+#         body_format: json
+#         headers:
+#           Accept: "application/json"
+#           Content-Type: "application/json"
+#         body:
+#           username: "{{ ops_manager_user }}"
+#           password: "{{ ops_manager_password }}"
+#           firstName: "First"
+#           lastName: "User"
+#         validate_certs: no # Set to yes if you have proper TLS certs
+#         status_code: [201, 401]
+#         return_content: yes
+#       register: user_creation_response
+#     - name: Parse API response JSON
+#       set_fact:
+#         user_data: "{{ user_creation_response.content | from_json }}"
+#     - name: Encrypt Public API Key
+#       delegate_to: localhost
+#       run_once: true
+#       ansible.builtin.set_fact:
+#         encrypted_user_info: "{{ lookup('ansible.builtin.pipe', 'ansible-vault encrypt_string --name ''public_key'' --ask-vault-pass ' ~ (user_data.programmaticApiKey.publicKey | quote)) }}"
+#     - name: Save encrypted Public API Key to vault file
+#       delegate_to: localhost
+#       run_once: true
+#       ansible.builtin.copy:
+#         content: "{{ encrypted_user_info }}"
+#         dest: "{{ credentials_path }}/ops_manager_public_key.vault"
+#         mode: "0600"
+#     - name: Encrypt Private API Key
+#       delegate_to: localhost
+#       run_once: true
+#       ansible.builtin.set_fact:
+#         encrypted_user_info: "{{ lookup('ansible.builtin.pipe', 'ansible-vault encrypt_string --name ''private_key'' --ask-vault-pass ' ~ (user_data.programmaticApiKey.privateKey | quote)) }}"
+#     - name: Save encrypted Private API Key to vault file
+#       delegate_to: localhost
+#       run_once: true
+#       ansible.builtin.copy:
+#         content: "{{ encrypted_user_info }}"
+#         dest: "{{ credentials_path }}/ops_manager_private_key.vault"
+#         mode: "0600"
 
 - name: Configure Ops Manager Backup
   hosts: opsmanager
@@ -60,49 +60,49 @@
     - resources/ops_manager_public_key.vault
     - resources/ops_manager_private_key.vault
   tasks:
-    - name: Update version manifest
-      delegate_to: localhost
-      run_once: true
-      ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/versionManifest?pretty=true"
-        method: PUT
-        user: "{{ public_key }}"
-        password: "{{ private_key }}"
-        body_format: json
-        body: "{{ lookup('ansible.builtin.file','resources/version_manifest.json') }}"
-        headers:
-          Accept: "application/json"
-          Content-Type: "application/json"
-        validate_certs: no
-    - name: Configure Backup Daemons
-      ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/backup/daemon/configs/{{ fqdn }}/?pretty=true"
-        method: PUT
-        user: "{{ public_key }}"
-        password: "{{ private_key }}"
-        force_basic_auth: no
-        body_format: json
-        body:
-          assignmentEnabled: true
-          backupJobsEnabled: true
-          configured: true
-          garbageCollectionEnabled: true
-          headDiskType: "SSD"
-          machine:
-            headRootDirectory: "{{ headdb_path }}"
-            machine: "{{ fqdn }}"
-          numWorkers: 50
-          resourceUsageEnabled: true
-          restoreQueryableJobsEnabled: true
-        headers:
-          Accept: "application/json"
-          Content-Type: "application/json"
-        validate_certs: no
-        return_content: yes
+    # - name: Update version manifest
+    #   delegate_to: localhost
+    #   run_once: true
+    #   ansible.builtin.uri:
+    #     url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/versionManifest?pretty=true"
+    #     method: PUT
+    #     user: "{{ public_key }}"
+    #     password: "{{ private_key }}"
+    #     body_format: json
+    #     body: "{{ lookup('ansible.builtin.file','resources/version_manifest.json') }}"
+    #     headers:
+    #       Accept: "application/json"
+    #       Content-Type: "application/json"
+    #     validate_certs: no
+    # - name: Configure Backup Daemons
+    #   ansible.builtin.uri:
+    #     url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/backup/daemon/configs/{{ fqdn }}/?pretty=true"
+    #     method: PUT
+    #     user: "{{ public_key }}"
+    #     password: "{{ private_key }}"
+    #     force_basic_auth: no
+    #     body_format: json
+    #     body:
+    #       assignmentEnabled: true
+    #       backupJobsEnabled: true
+    #       configured: true
+    #       garbageCollectionEnabled: true
+    #       headDiskType: "SSD"
+    #       machine:
+    #         headRootDirectory: "{{ headdb_path }}"
+    #         machine: "{{ fqdn }}"
+    #       numWorkers: 50
+    #       resourceUsageEnabled: true
+    #       restoreQueryableJobsEnabled: true
+    #     headers:
+    #       Accept: "application/json"
+    #       Content-Type: "application/json"
+    #     validate_certs: no
+    #     return_content: yes
     - name: Create Blockstore
       run_once: true
       ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/backup/snapshot/mongoConfigs"
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/backup/snapshot/mongoConfigs"
         method: POST
         user: "{{ public_key }}"
         password: "{{ private_key }}"
@@ -124,7 +124,7 @@
     - name: Create Oplog Blockstore
       run_once: true
       ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/backup/oplog/mongoConfigs"
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/backup/oplog/mongoConfigs"
         method: POST
         user: "{{ public_key }}"
         password: "{{ private_key }}"

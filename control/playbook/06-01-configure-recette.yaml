@@ -7,7 +7,7 @@
   tasks:
     - name: Check if Organization Exists
       ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/orgs"
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/orgs"
         method: GET
         user: "{{ public_key }}"
         password: "{{ private_key }}"
@@ -20,7 +20,7 @@
       register: existing_organizations
     - name: Create Organization
       ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/orgs"
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/orgs"
         method: POST
         user: "{{ public_key }}"
         password: "{{ private_key }}"
@@ -49,7 +49,7 @@
 
     - name: Check if recette Project Exists
       ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/byName/{{ recette_project_name }}"
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/byName/{{ recette_project_name }}"
         method: GET
         user: "{{ public_key }}"
         password: "{{ private_key }}"
@@ -63,7 +63,7 @@
       register: project_exists
     - name: Create Project
       ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups"
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups"
         method: POST
         user: "{{ public_key }}"
         password: "{{ private_key }}"
@@ -96,7 +96,7 @@
       register: host_ip_address
     - name: Add IP Address to whitelist
       ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/accessList"
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/admin/accessList"
         method: POST
         user: "{{ public_key }}"
         password: "{{ private_key }}"
@@ -112,7 +112,7 @@
         status_code: [200, 400]
     - name: Create Agent API Key
       ansible.builtin.uri:
-        url: "http://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ recette_project_id }}/agentapikeys?pretty=true"
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ recette_project_id }}/agentapikeys?pretty=true"
         method: POST
         user: "{{ public_key }}"
         password: "{{ private_key }}"
@@ -139,6 +139,54 @@
         dest: "{{ credentials_path }}/recette_agent_api_key.vault"
         mode: "0600"
 
+- name: Configure TLS
+  hosts: recette
+  vars_files:
+    - vars/global.yaml
+  tasks:
+    - name: Copy PFX to servers
+      become: true
+      copy:
+        src: resources/appdb.pfx
+        dest: /application/appdb.pfx
+    - name: Convert PFX to unencrypted PEM
+      become: true
+      shell: "openssl pkcs12  -in /application/appdb.pfx  -out /application/appdb-total.pem -nodes -password pass:{{ pfx_password }}"
+    - name: Create Key
+      become: true
+      shell: "cat /application/appdb-total.pem | sed -ne '/-BEGIN PRIVATE KEY-/,/-END PRIVATE KEY-/p' > /application/appdb.key"
+    - name: Create Certificate Chain
+      become: true
+      shell: cat /application/appdb-total.pem | sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p' > /application/appdb.crt
+    - name: Create PEM
+      become: true
+      shell: cat /application/appdb.crt /application/appdb.key > /application/appdb.pem
+    - name: Copy certs to /etc/ssl
+      become: true
+      copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "400"
+        owner: mongod
+        group: mongod
+        remote_src: true
+      loop:
+        - src: /application/appdb.crt
+          dest: /etc/ssl/mongod.crt
+        - src: /application/appdb.pem
+          dest: /etc/ssl/mongod.pem
+    - name: Cleanup certs
+      become: true
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /application/appdb.pfx
+        - /application/appdb-total.pem
+        - /application/appdb.key
+        - /application/appdb.crt
+        - /application/appdb.pem
+
 - name: Configure recette environment
   hosts: recette
   vars_files:
@@ -151,6 +199,8 @@
         name: "{{ agent_downlaod_url }}"
         state: present
         disable_gpg_check: true
+        sslverify: "{{ valid_certificate }}"
+        validate_certs: "{{ valid_certificate }}"
     - name: add om keys group
       become: true
       replace:
@@ -168,7 +218,16 @@
       replace:
         path: "/etc/mongodb-mms/automation-agent.config"
         regexp: "mmsBaseUrl=.*$"
-        replace: "mmsBaseUrl=http://{{ hostvars['opsmanager1'].fqdn }}:{{ web_port }}"
+        replace: "mmsBaseUrl={{ web_scheme }}://{{ hostvars['opsmanager1'].fqdn }}:{{ web_port }}"
+    - name: Ignore Invalid Certificate
+      become: true
+      lineinfile:
+        path: "/etc/mongodb-mms/automation-agent.config"
+        line: "{{ item }}"
+      loop:
+        - "tlsRequireValidMMSServerCertificates={{ valid_certificate }}"
+        - httpsCAFile=/etc/ssl/mongod.crt
+        - tlsMMSServerClientCertificate=/etc/ssl/mongod.pem
     - name: Start mongodb-mms-automation-agent
       become: true
       systemd:

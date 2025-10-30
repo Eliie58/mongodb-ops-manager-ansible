@@ -1,0 +1,65 @@
+- name: Create Alerts
+  hosts: localhost
+  vars_files:
+    - vars/global.yaml
+    - resources/ops_manager_private_key.vault
+    - resources/ops_manager_public_key.vault
+  vars:
+    project_id: "{{ appdb_project_id }}"
+  tasks:
+    - name: Get Project Alerts
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/alertConfigs"
+        method: GET
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+        validate_certs: no
+        return_content: yes
+      register: project_alerts
+    - name: Parse API response JSON
+      set_fact:
+        project_alerts: "{{ (project_alerts.content | from_json).results }}"
+    - name: Create Project Metrics Alerts
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/alertConfigs"
+        method: POST
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body: "{{ item }}"
+        validate_certs: no
+        return_content: yes
+        status_code: [201, 401]
+      loop: "{{ metrics_alerts }}"
+      when: >
+        (project_alerts | selectattr('eventTypeName', 'equalto', item.eventTypeName) 
+        | selectattr('metricThreshold.metricName', 'defined') 
+        | selectattr('metricThreshold.metricName', 'equalto', item.metricThreshold.metricName | default('')) 
+        | list | length ) == 0
+    - name: Create Project Replica Set Alerts
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/alertConfigs"
+        method: POST
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body: "{{ item }}"
+        validate_certs: no
+        return_content: yes
+        status_code: [201, 401]
+      loop: "{{ rs_alerts }}"
+      when: >
+        (project_alerts | selectattr('eventTypeName', 'equalto', item.eventTypeName) 
+        | list | length ) == 0
