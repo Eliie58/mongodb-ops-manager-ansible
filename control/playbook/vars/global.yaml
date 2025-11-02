@@ -120,3 +120,37 @@ rs_alerts:
         intervalMin: 60
         smsEnabled: false
         typeName: GROUP
+
+authSecurityConfig:
+  oidcProviderConfigs:
+    - audience: 362bebb2-53a2-4ea4-ab81-57e90244387d
+      clientId: 362bebb2-53a2-4ea4-ab81-57e90244387d
+      issuerUri: https://login.microsoftonline.com/3534b3d7-316c-4bc9-9ede-605c860f49d2/v2.0
+      requestedScopes:
+        - 362bebb2-53a2-4ea4-ab81-57e90244387d/.default
+      supportsHumanFlows: true
+      useAuthorizationClaim: true
+      groupsClaim: groups
+      userClaim: upn
+  auth:
+    deploymentAuthMechanisms:
+      - MONGODB-OIDC
+      - MONGODB-CR
+      - SCRAM-SHA-256
+    autoAuthMechanism: MONGODB-CR
+    autoAuthMechanisms:
+      - MONGODB-CR
+    disabled: false
+
+tlsSecurityConfig:
+  tls:
+    CAFilePath: /etc/ssl/mongod.crt
+    autoPEMKeyFilePath: /etc/ssl/mongod.pem
+    clientCertificateMode: REQUIRE
+
+replicaSecurityConfig:
+  - args2_6:
+      net:
+        tls:
+          certificateKeyFile: /etc/ssl/mongod.pem
+          mode: requireTLS

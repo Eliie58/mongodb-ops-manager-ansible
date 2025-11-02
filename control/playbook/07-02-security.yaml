@@ -1,0 +1,162 @@
+- name: Configure Project Security
+  hosts: localhost
+  vars_files:
+    - vars/global.yaml
+    - resources/ops_manager_private_key.vault
+    - resources/ops_manager_public_key.vault
+  vars:
+    project_id: "{{ recette_project_id }}"
+  tasks:
+    - name: Wait until Automation is complete
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/automationStatus"
+        method: GET
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+        validate_certs: no
+        return_content: yes
+      register: automation_status
+      until: >
+        (
+          (automation_status.content | from_json).processes
+        ) | length == 0
+        or (
+        (
+          (automation_status.content | from_json).processes
+          | map(attribute='lastGoalVersionAchieved')
+          | unique
+        ) | length == 1
+        and
+        (
+          automation_status.json.goalVersion ==
+          (automation_status.json.processes[0].lastGoalVersionAchieved)
+        ))
+      retries: 60
+      delay: 30
+    - name: Get Project Configuration
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/automationConfig"
+        method: GET
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+        validate_certs: no
+        return_content: yes
+      register: current_config
+    - name: Parse Current Configuration and Update
+      set_fact:
+        updated_config: "{{ (current_config.content | from_json) | combine(authSecurityConfig, recursive=True) }}"
+    - name: Update Security Configuration, Enable Autehentication and OIDC
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/automationConfig"
+        method: PUT
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body: "{{ updated_config }}"
+        validate_certs: no
+        return_content: yes
+    - name: Wait until Automation is complete
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/automationStatus"
+        method: GET
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+        validate_certs: no
+        return_content: yes
+      register: automation_status
+      until: >
+        (
+          (automation_status.content | from_json).processes
+        ) | length == 0
+        or (
+        (
+          (automation_status.content | from_json).processes
+          | map(attribute='lastGoalVersionAchieved')
+          | unique
+        ) | length == 1
+        and
+        (
+          automation_status.json.goalVersion ==
+          (automation_status.json.processes[0].lastGoalVersionAchieved)
+        ))
+      retries: 60
+      delay: 30
+    - name: Get Project Configuration
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/automationConfig"
+        method: GET
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+        validate_certs: no
+        return_content: yes
+      register: current_config
+    - name: Parse Current Configuration and Update Part 1
+      set_fact:
+        modified_processes: "{{ (current_config.content | from_json).processes | map('combine', replicaSecurityConfig, recursive=True) | list }}"
+    - name: Parse Current Configuration and Update Part 2
+      set_fact:
+        updated_config: "{{ (current_config.content | from_json) | combine(tlsSecurityConfig, recursive=True)  | combine({'processes': modified_processes}) }}"
+    - name: Update Security Configuration, Enable TLS
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/automationConfig"
+        method: PUT
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+        body: "{{ updated_config }}"
+        validate_certs: no
+        return_content: yes
+    - name: Wait until Automation is complete
+      ansible.builtin.uri:
+        url: "{{ web_scheme }}://{{ hostvars['opsmanager1'].ansible_host }}:{{ web_port }}/api/public/v1.0/groups/{{ project_id }}/automationStatus"
+        method: GET
+        user: "{{ public_key }}"
+        password: "{{ private_key }}"
+        force_basic_auth: no
+        body_format: json
+        headers:
+          Accept: "application/json"
+        validate_certs: no
+        return_content: yes
+      register: automation_status
+      until: >
+        (
+          (automation_status.content | from_json).processes
+        ) | length == 0
+        or (
+        (
+          (automation_status.content | from_json).processes
+          | map(attribute='lastGoalVersionAchieved')
+          | unique
+        ) | length == 1
+        and
+        (
+          automation_status.json.goalVersion ==
+          (automation_status.json.processes[0].lastGoalVersionAchieved)
+        ))
+      retries: 60
+      delay: 30
